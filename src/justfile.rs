@@ -181,44 +181,24 @@ impl<'src> Justfile<'src> {
     let arena = Arena::new();
     let mut scopes = BTreeMap::new();
 
-    if self.settings.lazy && matches!(config.subcommand, Subcommand::Run { .. }) {
-      let arguments = arguments.iter().map(String::as_str).collect::<Vec<&str>>();
-      let invocations = InvocationParser::parse_invocations(self, &arguments)?;
+    let arguments = arguments.iter().map(String::as_str).collect::<Vec<&str>>();
 
-      self.evaluate_scopes(
-        &arena,
-        config,
-        &dotenv,
-        &root,
-        &mut scopes,
-        search,
-        Some(&invocations),
-      )?;
+    let lazy_invocations =
+      if self.settings.lazy && matches!(config.subcommand, Subcommand::Run { .. }) {
+        Some(InvocationParser::parse_invocations(self, &arguments)?)
+      } else {
+        None
+      };
 
-      if config.one && invocations.len() > 1 {
-        return Err(Error::ExcessInvocations {
-          invocations: invocations.len(),
-        });
-      }
-
-      let ran = Ran::default();
-      for invocation in invocations {
-        Self::run_recipe(
-          &invocation.arguments,
-          config,
-          &dotenv,
-          false,
-          &ran,
-          invocation.recipe,
-          &scopes,
-          search,
-        )?;
-      }
-
-      return Ok(());
-    }
-
-    self.evaluate_scopes(&arena, config, &dotenv, &root, &mut scopes, search, None)?;
+    self.evaluate_scopes(
+      &arena,
+      config,
+      &dotenv,
+      &root,
+      &mut scopes,
+      search,
+      lazy_invocations.as_deref(),
+    )?;
 
     let scope = scopes.get(&self.module_path).unwrap().1;
 
@@ -294,9 +274,10 @@ impl<'src> Justfile<'src> {
       _ => {}
     }
 
-    let arguments = arguments.iter().map(String::as_str).collect::<Vec<&str>>();
-
-    let invocations = InvocationParser::parse_invocations(self, &arguments)?;
+    let invocations = match lazy_invocations {
+      Some(invocations) => invocations,
+      None => InvocationParser::parse_invocations(self, &arguments)?,
+    };
 
     if config.one && invocations.len() > 1 {
       return Err(Error::ExcessInvocations {
